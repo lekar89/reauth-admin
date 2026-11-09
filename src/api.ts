@@ -67,6 +67,10 @@ export class AdminApi {
     return request(`/v1/admin/users${query({ q, cursor, limit: "25" })}`, this.token);
   }
 
+  getUser(userId: string): Promise<UserProfile> {
+    return request(`/v1/admin/users/${encodeURIComponent(userId)}`, this.token);
+  }
+
   createUser(externalUserId: string, displayName: string): Promise<UserProfile> {
     return request("/v1/admin/users", this.token, {
       method: "POST",
@@ -99,10 +103,9 @@ export class AdminApi {
     });
   }
 
-  uploadReference(userId: string, photo: File, consentRecordRef: string): Promise<{ reference_status: "enrolled" }> {
+  uploadReference(userId: string, photo: File): Promise<{ reference_status: "enrolled" }> {
     const form = new FormData();
     form.set("photo", photo);
-    form.set("consent_record_ref", consentRecordRef);
     return request(`/v1/admin/users/${encodeURIComponent(userId)}/face-reference`, this.token, {
       method: "PUT",
       body: form,
