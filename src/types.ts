@@ -34,6 +34,10 @@ export interface DeviceEnrollmentTicket {
 
 export type DuressAction = "smile" | "left_eye_closed" | "right_eye_closed";
 
+export interface DuressActionDetail {
+  action: DuressAction | null;
+}
+
 export type VerificationState =
   | "created"
   | "claimed"

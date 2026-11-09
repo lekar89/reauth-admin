@@ -3,6 +3,7 @@ import type {
   Device,
   DeviceEnrollmentTicket,
   DuressAction,
+  DuressActionDetail,
   Page,
   UserProfile,
   VerificationDetail,
@@ -117,6 +118,10 @@ export class AdminApi {
       method: "PUT",
       body: JSON.stringify({ action }),
     });
+  }
+
+  getDuressAction(userId: string): Promise<DuressActionDetail> {
+    return request(`/v1/admin/users/${encodeURIComponent(userId)}/duress-action`, this.token);
   }
 
   listVerifications(state = "", cursor?: string): Promise<Page<VerificationSummary>> {

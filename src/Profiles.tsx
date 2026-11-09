@@ -10,6 +10,12 @@ interface Props {
 
 const date = (value: string) => new Intl.DateTimeFormat("uk-UA", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 
+const actionNames: Record<DuressAction, string> = {
+  smile: "Посмішка",
+  left_eye_closed: "Заплющити ліве око",
+  right_eye_closed: "Заплющити праве око",
+};
+
 function ReferenceBadge({ status }: { status: UserProfile["reference_status"] }) {
   return <span className={status === "enrolled" ? "status good" : "status warning"}>
     {status === "enrolled" ? "Еталон додано" : "Немає еталона"}
@@ -32,6 +38,7 @@ export default function Profiles({ api, role, onError }: Props) {
   const photoInputRef = useRef<HTMLInputElement>(null);
   const openUserRequest = useRef(0);
   const [action, setAction] = useState<DuressAction | "">("");
+  const [currentAction, setCurrentAction] = useState<DuressAction | null | "loading" | "error">("loading");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -56,6 +63,7 @@ export default function Profiles({ api, role, onError }: Props) {
     setPhoto(null);
     if (photoInputRef.current) photoInputRef.current.value = "";
     setAction("");
+    setCurrentAction("loading");
     try {
       const [freshUser, currentDevices] = await Promise.all([
         api.getUser(user.user_id),
@@ -65,8 +73,15 @@ export default function Profiles({ api, role, onError }: Props) {
       replaceUser(freshUser);
       setName(freshUser.display_name);
       setDevices(currentDevices);
+      if (role === "security_admin") {
+        const detail = await api.getDuressAction(user.user_id);
+        if (requestId === openUserRequest.current) setCurrentAction(detail.action);
+      }
     } catch (error) {
-      if (requestId === openUserRequest.current) onError(error);
+      if (requestId === openUserRequest.current) {
+        setCurrentAction("error");
+        onError(error);
+      }
     }
   }
 
@@ -171,13 +186,17 @@ export default function Profiles({ api, role, onError }: Props) {
   async function saveAction(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selected || !action) return;
+    const requestId = openUserRequest.current;
+    const chosenAction = action;
     setBusy(true);
     try {
-      await api.setDuressAction(selected.user_id, action);
+      await api.setDuressAction(selected.user_id, chosenAction);
+      if (requestId !== openUserRequest.current) return;
+      setCurrentAction(chosenAction);
       setAction("");
-      setNotice("Приховану дію збережено. Поточне значення з міркувань безпеки не показується.");
+      setNotice("Приховану дію збережено.");
     } catch (error) {
-      onError(error);
+      if (requestId === openUserRequest.current) onError(error);
     } finally {
       setBusy(false);
     }
@@ -215,7 +234,7 @@ export default function Profiles({ api, role, onError }: Props) {
             <div className="detail-section"><h3>Основні дані</h3><form className="inline-form" onSubmit={saveName}><div><label htmlFor="display-name">Ім’я для показу</label><input id="display-name" maxLength={120} value={name} onChange={(event) => setName(event.target.value)} required /></div><button className="button secondary" disabled={busy || name.trim() === selected.display_name}>Зберегти</button></form><p className="field-note">Еталонне фото: {selected.reference_status === "missing" ? "ще не завантажено" : "завантажено; бекенд підтвердив наявність одного обличчя"}.</p><button className={selected.status === "active" ? "button danger-outline" : "button secondary"} onClick={changeStatus} disabled={busy}>{selected.status === "active" ? "Вимкнути профіль" : "Увімкнути профіль"}</button></div>
             <div className="detail-section"><div className="section-heading"><h3>Пристрої</h3><button className="button secondary" disabled={busy || selected.status !== "active"} onClick={issueEnrollment}>Код прив’язки</button></div><p className="muted small-text">Код діє 10 хвилин і може бути використаний лише один раз у мобільному застосунку.</p>{ticket && <div className="ticket-box"><strong>Одноразовий код</strong><code className="wrap">{ticket.enrollment_token}</code><small>Діє до {date(ticket.expires_at)}. Скопіюйте зараз: після закриття профілю код не відображатиметься.</small></div>}{devices.length === 0 ? <p className="empty compact">Зареєстрованих пристроїв немає.</p> : <div className="device-list">{devices.map((device) => <div className="device-row" key={device.device_id}><div><strong>{device.device_label}</strong><small>Додано {date(device.enrolled_at)}</small></div><div className="device-actions"><span className={device.status === "active" ? "status good" : "status muted-status"}>{device.status === "active" ? "Активний" : "Відкликано"}</span>{device.status === "active" && <button className="text-button danger" disabled={busy} onClick={() => revokeDevice(device)}>Відкликати</button>}</div></div>)}</div>}</div>
             {role === "security_admin" && <div className="detail-section"><h3>Еталонне фото</h3><p className="field-note">Додайте тестове фото JPEG або PNG до 5 МіБ. Бекенд перевіряє файл і наявність одного обличчя. Фото не показується після завантаження.</p><form className="stack-form" onSubmit={uploadReference}><label htmlFor="face-photo">Фото</label><input id="face-photo" ref={photoInputRef} type="file" accept="image/jpeg,image/png" onChange={(event) => { setPhoto(event.target.files?.[0] ?? null); setNotice(""); }} required />{photo && <p className="selected-photo">Обрано: <strong>{photo.name}</strong></p>}<button className="button primary" disabled={busy || !photo}>{busy ? "Зберігаємо фото…" : "Зберегти обране фото"}</button></form></div>}
-            {role === "security_admin" && <div className="detail-section"><h3>Прихована дія</h3><p className="field-note">Оберіть нову умовну дію. Поточне значення не надходить до панелі та не відображається в загальному профілі.</p><form className="inline-form" onSubmit={saveAction}><div><label htmlFor="duress-action">Нова дія</label><select id="duress-action" value={action} onChange={(event) => setAction(event.target.value as DuressAction | "")} required><option value="">Оберіть дію</option><option value="smile">Посмішка</option><option value="left_eye_closed">Заплющити ліве око</option><option value="right_eye_closed">Заплющити праве око</option></select></div><button className="button secondary" disabled={busy || !action}>Зберегти</button></form></div>}
+            {role === "security_admin" && <div className="detail-section"><h3>Прихована дія</h3><p className="field-note">Поточна дія: <strong>{currentAction === "loading" ? "Завантаження…" : currentAction === "error" ? "Не вдалося завантажити" : currentAction === null ? "Не налаштовано" : actionNames[currentAction]}</strong></p><form className="inline-form" onSubmit={saveAction}><div><label htmlFor="duress-action">{currentAction === null ? "Оберіть дію" : "Змінити дію"}</label><select id="duress-action" value={action} onChange={(event) => setAction(event.target.value as DuressAction | "")} required><option value="">Оберіть дію</option><option value="smile">Посмішка</option><option value="left_eye_closed">Заплющити ліве око</option><option value="right_eye_closed">Заплющити праве око</option></select></div><button className="button secondary" disabled={busy || !action}>Зберегти</button></form></div>}
           </>}
         </section>
       </div>
