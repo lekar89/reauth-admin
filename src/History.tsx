@@ -24,17 +24,25 @@ export default function History({ api, onError }: Props) {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [state, setState] = useState("");
   const [detail, setDetail] = useState<VerificationDetail | null>(null);
+  const [listState, setListState] = useState<"loading" | "ready" | "error">("loading");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let current = true;
+    setListState("loading");
+    setDetail(null);
     api.listVerifications(state).then((page) => {
       if (current) {
         setItems(page.items);
         setNextCursor(page.next_cursor);
-        setDetail(null);
+        setListState("ready");
       }
-    }).catch((error) => { if (current) onError(error); });
+    }).catch((error) => {
+      if (current) {
+        setListState("error");
+        onError(error);
+      }
+    });
     return () => { current = false; };
   }, [api, state]);
 
@@ -67,11 +75,34 @@ export default function History({ api, onError }: Props) {
     <>
       <div className="page-heading"><div><p className="eyebrow">АУДИТ ПЕРЕВІРОК</p><h1>Історія</h1><p className="muted">Стан запитів і результати без QR-токенів та фотографій.</p></div></div>
       <div className="workspace-grid">
-        <section className="card list-card">
+        <section className="card list-card" aria-busy={listState === "loading"}>
           <div className="card-header"><div><h2>Записи</h2><span className="muted small-text">Нові спочатку</span></div></div>
-          <div className="filter-row"><label htmlFor="state-filter">Стан</label><select id="state-filter" value={state} onChange={(event) => setState(event.target.value)}><option value="">Усі стани</option>{Object.entries(stateNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
-          {items.length === 0 ? <p className="empty">Записів за цим фільтром немає.</p> : <div className="item-list">{items.map((item) => <button key={item.verification_id} className={detail?.verification_id === item.verification_id ? "list-item selected" : "list-item"} onClick={() => openDetail(item.verification_id)}><span className="history-dot" /><span className="item-copy"><strong>{stateNames[item.state]}</strong><small>{date(item.created_at)}</small></span><span className="mono small-text short-id">{item.verification_id.slice(0, 8)}</span></button>)}</div>}
-          {nextCursor && <button className="button ghost load-more" disabled={busy} onClick={loadMore}>Показати ще</button>}
+          <div className="filter-row"><label htmlFor="state-filter">Стан</label><select id="state-filter" value={state} disabled={busy} onChange={(event) => setState(event.target.value)}><option value="">Усі стани</option>{Object.entries(stateNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
+          {listState === "loading" && <p className="empty" role="status">Завантажуємо історію перевірок…</p>}
+          {listState === "error" && <p className="empty" role="alert">Не вдалося завантажити історію перевірок.</p>}
+          {listState === "ready" && (items.length === 0 ? (
+            <p className="empty">Записів за цим фільтром немає.</p>
+          ) : (
+            <div className="item-list">
+              {items.map((item) => (
+                <button
+                  key={item.verification_id}
+                  className={detail?.verification_id === item.verification_id ? "list-item selected" : "list-item"}
+                  disabled={busy}
+                  onClick={() => openDetail(item.verification_id)}
+                >
+                  <span className="history-dot" />
+                  <span className="item-copy">
+                    <strong>{stateNames[item.state]}</strong>
+                    <small>{date(item.created_at)}</small>
+                    <small className="wrap">{item.user_id ? `Особа ${item.user_id}` : "QR ще не відскановано"}</small>
+                  </span>
+                  <span className="mono small-text short-id">{item.verification_id.slice(0, 8)}</span>
+                </button>
+              ))}
+            </div>
+          ))}
+          {listState === "ready" && nextCursor && <button className="button ghost load-more" disabled={busy} onClick={loadMore}>Показати ще</button>}
         </section>
         <section className="card detail-card">
           {!detail ? <div className="detail-empty"><div className="detail-icon">◷</div><h2>Оберіть запис</h2><p className="muted">Деталі з’являться тут. Доступні поля залежать від вашої ролі.</p></div> : <>
